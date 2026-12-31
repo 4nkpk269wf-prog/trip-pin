@@ -575,38 +575,35 @@ $('stepForm').onsubmit = async e => {
 /* ---------- 여행 ---------- */
 function useTrip(t) { openDay = null; trip = t; day = 'all'; active = null; conf.set('trip', t?.id || ''); render(); fit(); }
 function drawTrips() {
-  $('trips').innerHTML = trips.map(t => `<div class="trip" data-id="${esc(t.id)}"><button class="pick" aria-pressed="${t === trip}">${esc(t.name)}<small>핀 ${pins.filter(p => p.tripId === t.id).length}개</small></button><button class="ren" aria-label="${esc(t.name)} 이름 수정">이름 수정</button><button class="danger">삭제</button></div>`).join('');
+  $('trips').innerHTML = trips.map(t => `<div class="trip" data-id="${esc(t.id)}"><button class="pick" aria-pressed="${t === trip}">${esc(t.name)}<small>핀 ${pins.filter(p => p.tripId === t.id).length}개</small></button><button class="danger">삭제</button></div>`).join('');
 }
-$('tripBtn').onclick = () => { drawTrips(); $('tripDlg').showModal(); };
+$('tripBtn').onclick = () => { drawTrips(); drawName(); $('tripDlg').showModal(); };
+function drawName() { $('nameForm').hidden = !trip; $('nVal').value = trip?.name || ''; }
 $('trips').onclick = async e => {
   const b = e.target.closest('button');
   if (!b) return;
   const t = trips.find(x => x.id === b.parentElement.dataset.id);
   if (b.classList.contains('pick')) { $('tripDlg').close(); return useTrip(t); }
-  if (b.classList.contains('ren')) {
-    $('nameForm').dataset.id = t.id;
-    $('nVal').value = t.name;
-    return $('nameDlg').showModal();
-  }
   if (!confirm(`'${t.name}' 여행의 핀과 사진을 모두 삭제할까요?`)) return;
   if (!await save((ts, s) => { ts.delete(t.id); pins.forEach(p => { if (p.tripId === t.id) s.delete(p.id); }); })) return;
   trips = trips.filter(x => x !== t);
   pins = pins.filter(p => p.tripId !== t.id);
   if (trip === t) useTrip(trips[0] || null);
   drawTrips();
+  drawName();
 };
 $('nameForm').onsubmit = async e => {
   e.preventDefault();
-  const t = trips.find(x => x.id === $('nameForm').dataset.id), name = $('nVal').value.trim();
-  if (!t) return;
+  const t = trip, name = $('nVal').value.trim();
   if (!name) { $('nVal').value = ''; return $('nVal').reportValidity(); }
-  const next = { ...t, name };
-  if (!await save(s => s.put(next))) return;
-  trips[trips.indexOf(t)] = next;
-  $('nameDlg').close();
-  drawTrips();
-  if (trip === t) { trip = next; $('tripDlg').close(); render(); } // 바뀐 제목이 바로 보이게
-  toast('여행 이름을 바꿨어요.');
+  if (name !== t.name) {
+    const next = { ...t, name };
+    if (!await save(s => s.put(next))) return;
+    trips[trips.indexOf(t)] = trip = next;
+    render();
+    toast('여행 이름을 바꿨어요.');
+  }
+  $('tripDlg').close();
 };
 $('tripForm').onsubmit = async e => {
   e.preventDefault();

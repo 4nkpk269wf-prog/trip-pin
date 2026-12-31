@@ -67,17 +67,15 @@
 </form></dialog>
 
 <dialog id="tripDlg">
+  <form id="nameForm">
+    <h2 tabindex="-1" autofocus>여행 이름 수정</h2>
+    <div class="row"><input id="nVal" maxlength="40" required autocomplete="off" aria-label="여행 이름"><button class="pri fit">저장</button></div>
+  </form>
   <h2>내 여행</h2>
   <div id="trips"></div>
   <form id="tripForm" class="row"><input id="tName" maxlength="40" required placeholder="새 여행 이름 (예: 도쿄)" aria-label="새 여행 이름"><button class="pri fit">추가</button></form>
   <div class="row"><button data-close>닫기</button></div>
 </dialog>
-
-<dialog id="nameDlg"><form id="nameForm">
-  <h2>여행 이름 수정</h2>
-  <label>여행 이름<input id="nVal" maxlength="40" required autocomplete="off"></label>
-  <div class="row"><button type="button" data-close>취소</button><button class="pri">저장</button></div>
-</form></dialog>
 
 <dialog id="stepDlg"><form id="stepForm">
   <h2>실제 걸음수</h2>
