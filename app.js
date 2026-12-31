@@ -410,9 +410,8 @@ async function shrink(file) {
     return b;
   } finally { URL.revokeObjectURL(u); }
 }
-$('pFile').onchange = async e => {
-  const files = [...e.target.files], cur = edit;
-  e.target.value = '';
+async function addPhotos(files) {
+  const cur = edit;
   cur.busy++;
   $('pSave').disabled = true;
   drawPhotos();
@@ -421,7 +420,40 @@ $('pFile').onchange = async e => {
   }
   cur.busy--;
   if (edit === cur) { $('pSave').disabled = cur.busy > 0; drawPhotos(); }
+}
+$('pFile').onchange = e => {
+  const files = [...e.target.files];
+  e.target.value = '';
+  addPhotos(files);
 };
+// 사진 파일 끌어다 놓기: 열린 핀 입력창, 또는 목록의 핀 위
+let innerDrag = false; // 앱 안의 사진을 끄는 경우는 제외
+const dropSpot = e => $('pinDlg').open ? $('pinDlg') : document.querySelector('dialog[open]') ? null : e.target.closest?.('.pin');
+const markDrop = el => {
+  document.querySelectorAll('.drop').forEach(x => x !== el && x.classList.remove('drop'));
+  el?.classList.add('drop');
+};
+const hasFiles = e => !innerDrag && [...(e.dataTransfer?.types || [])].includes('Files');
+addEventListener('dragstart', () => { innerDrag = true; });
+addEventListener('dragend', () => { innerDrag = false; });
+addEventListener('dragover', e => {
+  if (!hasFiles(e)) return;
+  e.preventDefault(); // 막지 않으면 브라우저가 사진을 열면서 앱을 벗어남
+  const el = dropSpot(e);
+  e.dataTransfer.dropEffect = el ? 'copy' : 'none';
+  markDrop(el);
+});
+addEventListener('dragleave', e => { if (!e.relatedTarget) markDrop(null); });
+addEventListener('drop', e => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  markDrop(null);
+  const el = dropSpot(e), files = [...e.dataTransfer.files].filter(f => f.type.startsWith('image/') || /\.hei[cf]$/i.test(f.name));
+  if (!el) return;
+  if (!files.length) return toast('사진 파일만 넣을 수 있어요.');
+  if (el !== $('pinDlg')) openPin(pins.find(p => p.id === el.dataset.id));
+  addPhotos(files);
+});
 $('pinForm').onsubmit = async e => {
   e.preventDefault();
   if (edit.busy) return;

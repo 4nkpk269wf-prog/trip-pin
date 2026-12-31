@@ -91,5 +91,8 @@ textarea{resize:vertical}
 #viewDlg button{margin:10px}
 #toast{position:fixed;left:50%;top:calc(76px + env(safe-area-inset-top,0px));transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:12px;width:max-content;max-width:90%;opacity:0;pointer-events:none;transition:opacity .2s}
 #toast.on{opacity:1}
+dialog.drop{outline:4px dashed var(--red);outline-offset:-10px}
+.pin.drop{outline:3px dashed var(--red);outline-offset:4px;border-radius:8px}
+@media(hover:none){#dropHint{display:none}}
 @media(min-width:760px){#sheet,#sheet.full{right:auto;left:16px;width:400px;height:auto;top:76px;bottom:16px;border-radius:20px;overflow:hidden}#addWrap{position:static;padding:12px 16px}#add{width:100%}#grip{visibility:hidden;height:14px;min-height:14px}#placeBar{max-width:460px;margin:auto}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
