@@ -1,5 +1,5 @@
 // 앱 파일만 캐시: 온라인이면 최신 파일, 오프라인이면 저장본
-const C = 'trip-pin-6';
+const C = 'trip-pin-7';
 const F = ['./', 'index.html', 'style.css', 'app.js', 'maplibre-gl.js', 'maplibre-gl.css', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(F)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));

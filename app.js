@@ -66,7 +66,7 @@ function calcDays() {
     let dist = 0, walk = 0;
     const legs = list.slice(1).map((p, i) => {
       const m = meters(list[i], p);
-      const mode = p.leg?.from === list[i].id ? p.leg.mode : m <= WALK_LIMIT ? 'walk' : 'ride';
+      const mode = p.leg?.from === list[i].id ? (p.leg.mode === 'walk' ? 'walk' : 'ride') : m <= WALK_LIMIT ? 'walk' : 'ride';
       dist += m;
       if (mode === 'walk') walk += m;
       return { m, mode, from: list[i].id };
@@ -639,26 +639,43 @@ $('exp').onclick = async () => {
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   } catch (e) { console.error(e); toast('백업 파일을 만들지 못했어요.'); }
 };
+// 백업 파일은 믿을 수 없는 입력: 아는 항목만 형식을 확인해 새로 만들고 나머지는 버림
+function readBackup(d) {
+  const need = (ok, what) => { if (!ok) throw new Error('backup: ' + what); };
+  const id = v => { need(typeof v === 'string' && /^[a-z0-9]{1,40}$/i.test(v), 'id'); return v; };
+  const text = (v, max) => { need(typeof v === 'string', 'text'); return v.slice(0, max); };
+  const num = (v, lo, hi) => { need(typeof v === 'number' && v >= lo && v <= hi, 'number'); return v; };
+  need(d?.app === 'trip-pin' && Array.isArray(d.trips) && Array.isArray(d.pins), 'format');
+  const ts = d.trips.map(t => ({
+    id: id(t.id), name: text(t.name, 40), created: num(t.created, 0, 1e15),
+    steps: Object.fromEntries(Object.entries(t.steps || {}).filter(([k, v]) => /^\d{4}-\d\d-\d\d$/.test(k) && Number.isInteger(v) && v >= 0 && v < 1e7)),
+  }));
+  const ids = new Set(ts.map(t => t.id));
+  const ps = d.pins.map(p => {
+    need(ids.has(p.tripId) && typeof p.at === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(p.at) && Array.isArray(p.photos), 'pin');
+    const out = {
+      id: id(p.id), tripId: p.tripId, created: num(p.created, 0, 1e15), at: p.at, lat: num(p.lat, -90, 90), lng: num(p.lng, -180, 180),
+      name: text(p.name, 60), note: text(p.note, 2000),
+      photos: p.photos.map(u => {
+        const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]*)$/.exec(u);
+        need(m, 'photo');
+        return new Blob([Uint8Array.from(atob(m[2]), c => c.charCodeAt(0))], { type: m[1] });
+      }),
+    };
+    if (p.leg && (p.leg.mode === 'walk' || p.leg.mode === 'ride')) out.leg = { from: id(p.leg.from), mode: p.leg.mode };
+    return out;
+  });
+  return { ts, ps };
+}
 $('imp').onclick = () => $('impFile').click();
 $('impFile').onchange = async e => {
   const f = e.target.files[0];
   e.target.value = '';
   if (!f) return;
-  let d, ps;
-  try {
-    d = JSON.parse(await f.text());
-    if (d.app !== 'trip-pin') throw new Error('format');
-    const ids = new Set(d.trips.map(t => { if (typeof t.id !== 'string' || typeof t.name !== 'string') throw new Error('trip'); return t.id; }));
-    ps = d.pins.map(p => {
-      if (!ids.has(p.tripId) || !/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(p.at) || !Number.isFinite(p.lat) || !Number.isFinite(p.lng)) throw new Error('pin');
-      return { ...p, photos: p.photos.map(u => {
-        const m = /^data:(image\/[\w+.-]+);base64,(.*)$/.exec(u);
-        if (!m) throw new Error('photo');
-        return new Blob([Uint8Array.from(atob(m[2]), c => c.charCodeAt(0))], { type: m[1] });
-      }) };
-    });
+  let ts, ps;
+  try { ({ ts, ps } = readBackup(JSON.parse(await f.text())));
   } catch (err) { console.error(err); return toast('여행핀 백업 파일이 아니에요.'); }
-  if (!await save((t, s) => { d.trips.forEach(x => t.put(x)); ps.forEach(p => s.put(p)); })) return;
+  if (!await save((t, s) => { ts.forEach(x => t.put(x)); ps.forEach(p => s.put(p)); })) return;
   await loadAll();
   $('setDlg').close();
   render();
