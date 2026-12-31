@@ -290,6 +290,193 @@ $('placeOk').onclick = async () => {
   } else { endPlace(); openPin(null, pos, name); }
 };
 
+/* ---------- 주변 검색: 이미 쓰고 있는 지도 조각(OpenFreeMap) 속 가게 정보 ----------
+   검색어는 기기 안에서만 비교함. 밖으로는 지도를 볼 때와 똑같은 지도 조각 요청만 나감 */
+// 한국어 | 영어 | 현지어, 다른 표기
+const BRANDS = `이치란|Ichiran|一蘭
+잇푸도|Ippudo|一風堂
+아후리|Afuri|阿夫利
+규카츠 모토무라|Gyukatsu Motomura|牛かつもと村|모토무라
+스키야|Sukiya|すき家
+요시노야|Yoshinoya|吉野家
+마츠야|Matsuya|松屋
+스시로|Sushiro|スシロー
+쿠라스시|Kura Sushi|くら寿司
+하마스시|Hama Sushi|はま寿司
+마루가메 제면|Marugame Seimen|丸亀製麺|마루가메
+코코이찌방야|CoCo Ichibanya|CoCo壱番屋|코코이치방야|코코이찌
+토리키조쿠|Torikizoku|鳥貴族
+사이제리야|Saizeriya|サイゼリヤ
+가스토|Gusto|ガスト
+모스버거|MOS Burger|モスバーガー
+맥도날드|McDonald's|マクドナルド|맥날
+버거킹|Burger King|バーガーキング
+케이에프씨|KFC|ケンタッキー|켄터키
+서브웨이|Subway|サブウェイ
+스타벅스|Starbucks|スターバックス|스벅
+블루보틀|Blue Bottle|ブルーボトル
+도토루|Doutor|ドトール
+털리스|Tully's|タリーズ
+코메다 커피|Komeda|コメダ珈琲|코메다
+퍼센트 커피|% Arabica|アラビカ京都|응커피
+세븐일레븐|7-Eleven|セブン-イレブン|세븐 일레븐
+패밀리마트|FamilyMart|ファミリーマート|훼미리마트
+로손|Lawson|ローソン|로슨
+미니스톱|Ministop|ミニストップ
+돈키호테|Don Quijote|ドン・キホーテ|동키호테
+마츠모토키요시|Matsumoto Kiyoshi|マツモトキヨシ|마쓰모토키요시
+선드럭|Sundrug|サンドラッグ
+웰시아|Welcia|ウエルシア
+다이소|Daiso|ダイソー
+세리아|Seria|セリア
+무인양품|MUJI|無印良品|무지
+유니클로|UNIQLO|ユニクロ
+지유|GU|ジーユー
+로프트|Loft|ロフト
+핸즈|Hands|ハンズ|도큐핸즈
+빅카메라|Bic Camera|ビックカメラ|비꾸카메라
+요도바시 카메라|Yodobashi|ヨドバシ|요도바시
+애니메이트|animate|アニメイト
+만다라케|Mandarake|まんだらけ
+북오프|Book Off|ブックオフ
+디즈니 스토어|Disney Store|ディズニーストア
+닌텐도|Nintendo|ニンテンドー
+포켓몬 센터|Pokémon Center|ポケモンセンター
+파르코|PARCO|パルコ
+루미네|Lumine|ルミネ
+이세탄|Isetan|伊勢丹
+다이마루|Daimaru|大丸
+다카시마야|Takashimaya|高島屋|타카시마야
+한큐 백화점|Hankyu|阪急百貨店
+토호 시네마|TOHO Cinemas|TOHOシネマズ
+토요코인|Toyoko Inn|東横イン|토요코 인
+아파 호텔|APA Hotel|アパホテル|아파호텔
+도미인|Dormy Inn|ドーミーイン|도미 인`.split('\n').map(s => s.split('|'));
+// 종류로 찾기: 지도 데이터의 분류 이름
+const KINDS = Object.fromEntries(`편의점=convenience
+카페,커피,커피숍=cafe
+식당,음식점,맛집=restaurant
+패스트푸드=fast_food
+술집,이자카야=pub,bar
+빵집,베이커리=bakery
+마트,슈퍼,슈퍼마켓=supermarket
+백화점=department_store
+약국,드럭스토어=pharmacy,chemist
+병원=hospital,clinic
+은행=bank
+현금인출기,atm=atm
+화장실=toilets
+호텔,숙소=hotel,hostel,guest_house
+주차장=parking
+공원=park
+박물관,미술관=museum,gallery
+서점,책방=books
+우체국=post_office
+경찰서,파출소=police
+코인빨래방,빨래방=laundry
+흡연실,흡연구역=smoking_area`.split('\n').flatMap(s => { const [k, v] = s.split('='); return k.split(',').map(x => [x, { label: k.split(',')[0], sub: v.split(',') }]); }));
+
+const plain = s => String(s ?? '').normalize('NFKC').toLowerCase().replace(/[\s·・'’.\-‐–ー_&]/g, '');
+// '이치란 시부야' → 이치란 + 나머지 '시부야'
+function splitBrand(q) {
+  const w = q.split(/\s+/), is = part => { const t = plain(part.join('')), u = t.replace(/(라멘|커피|카페|점)$/, ''); return BRANDS.find(b => b.some(n => plain(n) === t || plain(n) === u)); };
+  for (let k = w.length; k; k--) {
+    let b = is(w.slice(0, k));
+    if (b) return { b, rest: w.slice(k).join(' ') };
+    b = is(w.slice(-k));
+    if (b) return { b, rest: w.slice(0, -k).join(' ') };
+  }
+  return null;
+}
+
+// 현지어 가게 이름이 사전과 똑같으면 한국어로
+const koBrand = s => BRANDS.find(b => b.some(n => plain(n) === plain(s)))?.[0];
+
+// 지도 조각(MVT, protobuf)에서 장소 층의 점만 읽음
+const POI_KEYS = new Set(['name', 'name:ko', 'name:en', 'name:ja', 'name_int', 'name:ja-Latn', 'subclass']);
+function readPoi(buf, tx, ty, z) {
+  const B = new Uint8Array(buf), dec = new TextDecoder(), out = [];
+  const varint = c => { let v = 0, m = 1, b; do { if (c.i >= c.end) throw new Error('tile'); b = B[c.i++]; v += (b & 127) * m; m *= 128; } while (b > 127); return v; };
+  const each = (i, end, f) => {
+    const c = { i, end };
+    while (c.i < end) {
+      const t = varint(c), wire = t & 7, tag = Math.floor(t / 8);
+      if (wire === 2) { const n = varint(c); if (c.i + n > end) throw new Error('tile'); f(tag, c.i, c.i + n); c.i += n; }
+      else if (wire === 0) f(tag, varint(c));
+      else if (wire === 1) c.i += 8;
+      else if (wire === 5) c.i += 4;
+      else throw new Error('tile');
+    }
+  };
+  const ints = (i, end) => { const c = { i, end }, a = []; while (c.i < end) a.push(varint(c)); return a; };
+  const str = (i, end) => dec.decode(B.subarray(i, end));
+  each(0, B.length, (tag, i, end) => {
+    if (tag !== 3) return;
+    let name = '', extent = 4096;
+    const keys = [], vals = [], feats = [];
+    each(i, end, (t, a, b) => {
+      if (t === 1) name = str(a, b);
+      else if (t === 2) feats.push([a, b]);
+      else if (t === 3) keys.push(str(a, b));
+      else if (t === 4) vals.push([a, b]);
+      else if (t === 5) extent = a;
+    });
+    if (name !== 'poi') return;
+    const val = n => { let s = ''; if (vals[n]) each(...vals[n], (t, a, b) => { if (t === 1) s = str(a, b); }); return s; };
+    for (const [a, b] of feats) {
+      let tags = [], geo = [], type = 0;
+      each(a, b, (t, x, y) => { if (t === 2) tags = ints(x, y); else if (t === 3) type = x; else if (t === 4) geo = ints(x, y); });
+      if (type !== 1 || geo.length < 3) continue;
+      const un = v => v % 2 ? -(v + 1) / 2 : v / 2, x = un(geo[1]), y = un(geo[2]);
+      if (x < 0 || y < 0 || x >= extent || y >= extent) continue; // 옆 조각과 겹치는 가장자리
+      const p = {};
+      for (let k = 0; k + 1 < tags.length; k += 2) if (POI_KEYS.has(keys[tags[k]])) p[keys[tags[k]]] = val(tags[k + 1]);
+      const n = 2 ** z;
+      out.push({ p, lng: (tx + x / extent) / n * 360 - 180, lat: Math.atan(Math.sinh(Math.PI * (1 - 2 * (ty + y / extent) / n))) * 180 / Math.PI });
+    }
+  });
+  return out;
+}
+const poiTiles = new Map();
+async function nearPois(c) {
+  const url = map?.getSource('openmaptiles')?.tiles?.[0], z = 14, n = 2 ** z;
+  if (!url) return [];
+  const X = Math.floor((c.lng + 180) / 360 * n), r = c.lat * Math.PI / 180, Y = Math.floor((1 - Math.asinh(Math.tan(r)) / Math.PI) / 2 * n), jobs = [];
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+    const x = (X + dx + n) % n, y = Y + dy, u = url.replace('{z}', z).replace('{x}', x).replace('{y}', y);
+    if (y < 0 || y >= n) continue;
+    if (!poiTiles.has(u)) {
+      poiTiles.set(u, fetch(u, { signal: AbortSignal.timeout?.(12000) }).then(async res => {
+        if (res.status === 204 || res.status === 404) return [];
+        if (!res.ok) throw new Error('tile ' + res.status);
+        return readPoi(await res.arrayBuffer(), x, y, z);
+      }));
+      if (poiTiles.size > 27) poiTiles.delete(poiTiles.keys().next().value);
+    }
+    jobs.push(poiTiles.get(u).catch(e => { poiTiles.delete(u); console.warn('near', e.message); return []; }));
+  }
+  return (await Promise.all(jobs)).flat();
+}
+const NEAR_M = 3000;
+async function findNear(q, brand) {
+  if (!map) return [];
+  const c = map.getCenter(), kind = KINDS[plain(q).replace(/^(근처|주변|가까운)|(근처|주변)$/g, '')];
+  const names = brand ? brand : [q];
+  // GU처럼 짧은 영문은 단어 전체가 같을 때만 (guest 등과 섞이지 않게)
+  const tests = names.map(n => { const t = plain(n); return /^[a-z0-9%]{1,4}$/.test(t) ? s => s.normalize('NFKC').toLowerCase().split(/[^a-z0-9%]+/).includes(t) : s => plain(s).includes(t); });
+  if (!kind && plain(q).length < 2) return [];
+  const out = [];
+  for (const { p, lat, lng } of await nearPois(c)) {
+    const { subclass, ...ns } = p, d = meters(c, { lat, lng });
+    if (d > NEAR_M || !(kind ? kind.sub.includes(subclass) : subclass !== 'bus_stop' && Object.values(ns).some(s => tests.some(t => t(s))))) continue;
+    const local = p.name || p['name:en'] || '', name = p['name:ko'] || (brand ? brand[0] : koBrand(local) || local) || kind?.label;
+    if (name) out.push({ lat, lng, d, name, addr: name === local ? (p['name:en'] && p['name:en'] !== local ? p['name:en'] : '지도 속 장소') : local || '지도 속 장소' });
+  }
+  out.sort((a, b) => a.d - b.d);
+  // 같은 가게가 두 번 등록된 경우 하나만
+  return out.filter((p, i) => !out.slice(0, i).some(x => x.name === p.name && x.addr === p.addr && meters(x, p) < 30)).slice(0, 20);
+}
+
 /* ---------- 장소 검색: OpenStreetMap Nominatim ----------
    이용 규칙: 입력 중 자동 검색 금지, 1초에 1번 이하 → 검색을 눌렀을 때만 요청하고 결과는 기억 */
 const found = new Map();
@@ -334,25 +521,45 @@ async function findPlaces(q) {
   for (const p of out.length ? await askNominatim(q) : await findLoose(q)) if (!out.some(x => x.name === p.name && meters(x, p) < 1000)) out.push(p);
   return out;
 }
-$('findForm').onsubmit = async e => {
-  e.preventDefault();
-  const q = $('find').value.trim(), want = placing;
+async function runFind(q, wide) {
+  const want = placing;
   if (!q || finding) return;
   finding = true;
   $('find').blur();
   $('hits').innerHTML = '<p>찾는 중…</p>';
-  let html;
+  let html, near = [], loose = [];
   try {
-    const c = map?.getCenter();
-    html = (await findPlaces(q)).map(p => `<button type="button" data-lat="${p.lat}" data-lng="${p.lng}" data-name="${esc(p.name.slice(0, 60))}">${esc(p.name)}<span>${c ? fmtM(meters(c, p)) + ' · ' : ''}${esc(p.addr)}</span></button>`).join('')
-      || '<p>찾는 곳이 없어요. 도시 이름을 붙이거나 영어, 현지어로 검색해 보세요.</p>';
+    const c = map?.getCenter(), hit = splitBrand(q);
+    // 역 이름과 '이치란 신주쿠'처럼 지역이 붙은 말은 넓은 검색으로, 나머지는 주변부터
+    if (!wide && !q.endsWith('역')) near = hit?.rest ? [] : await findNear(q, hit?.b);
+    let list = near;
+    if (!near.length) {
+      try {
+        if (hit) {
+          list = (await findLoose([hit.b[1], hit.rest].filter(Boolean).join(' '))).map(p => ({ ...p, name: koBrand(p.name) || p.name }));
+          if (c) list.sort((x, y) => meters(c, x) - meters(c, y));
+        }
+        if (!list.length) list = await findPlaces(q);
+      } catch (e) {
+        if (!hit?.rest) throw e;
+        console.error(e);
+      }
+      if (!list.length && hit?.rest) list = loose = await findNear(hit.b[0], hit.b);
+    }
+    const row = p => `<button type="button" data-lat="${p.lat}" data-lng="${p.lng}" data-name="${esc(p.name.slice(0, 60))}">${esc(p.name)}<span>${c ? fmtM(meters(c, p)) + ' · ' : ''}${esc(p.addr)}</span></button>`;
+    html = (near.length ? '<p>지도 가운데에서 가까운 순서예요.</p>' : loose.length ? `<p>'${esc(hit.rest)}'에서는 못 찾았어요. 지금 지도 주변의 결과예요.</p>` : '')
+      + list.map(row).join('')
+      + (near.length ? `<button type="button" data-wide="${esc(q)}">더 넓은 곳에서 찾기</button>` : '')
+      || '<p>찾는 곳이 없어요. 가게라면 지도를 그 동네로 옮긴 뒤 다시 검색하거나, 영어나 현지어로 검색해 보세요.</p>';
   } catch (err) { console.error(err); html = '<p>검색하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.</p>'; }
   finding = false;
   if (placing === want) { $('hits').innerHTML = html; $('hits').scrollTop = 0; }
-};
+}
+$('findForm').onsubmit = e => { e.preventDefault(); runFind($('find').value.trim()); };
 $('hits').onclick = e => {
   const b = e.target.closest('button');
   if (!b) return;
+  if (b.dataset.wide) return runFind(b.dataset.wide, true);
   const pos = { lat: +b.dataset.lat, lng: +b.dataset.lng };
   Object.assign(placing, { pos, name: b.dataset.name, moved: true });
   $('hits').innerHTML = '';
