@@ -227,12 +227,13 @@ function select(id, scroll) {
 function setFull(on) { $('sheet').classList.toggle('full', on); $('grip').setAttribute('aria-expanded', on); }
 
 /* ---------- 핀 위치 정하기 ---------- */
-let placing = null; // {id?, moved, pos}
+let placing = null; // {id?, moved, pos, name}
 function gps(want) {
   if (!navigator.geolocation) { $('placeMsg').textContent = '이 브라우저는 위치를 지원하지 않아요.'; return; }
   $('placeMsg').textContent = '현재 위치를 찾는 중…';
   navigator.geolocation.getCurrentPosition(r => {
     if (placing !== want) return;
+    if (want.name) return; // 이미 검색으로 고른 곳이 있으면 그대로 둠
     const pos = { lat: r.coords.latitude, lng: r.coords.longitude };
     want.pos = pos;
     if (map) {
@@ -243,12 +244,13 @@ function gps(want) {
     $('placeOk').disabled = false;
     $('placeMsg').textContent = `현재 위치를 찾았어요 (오차 약 ${Math.round(r.coords.accuracy)}m).` + (map ? ' 지도를 움직여 맞춰 보세요.' : '');
   }, e => {
-    if (placing !== want) return;
-    $('placeMsg').textContent = (e.code === 1 ? '위치 권한이 꺼져 있어요.' : '현재 위치를 찾지 못했어요.') + (map ? ' 지도를 움직여 핀을 맞춰 주세요.' : ' 잠시 후 내 위치를 다시 눌러 주세요.');
+    if (placing !== want || want.name) return;
+    $('placeMsg').textContent = (e.code === 1 ? '위치 권한이 꺼져 있어요.' : '현재 위치를 찾지 못했어요.') + (map ? ' 장소를 검색하거나 지도를 움직여 주세요.' : ' 잠시 후 내 위치를 다시 눌러 주세요.');
   }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
 }
 function startPlace(pin) {
-  const want = placing = { id: pin?.id, moved: !!pin, pos: null };
+  const want = placing = { id: pin?.id, moved: !!pin, pos: null, name: '' };
+  $('find').value = $('hits').innerHTML = '';
   $('sheet').hidden = true;
   $('placeBar').hidden = false;
   $('cross').hidden = !map;
@@ -263,10 +265,10 @@ function endPlace() {
 }
 $('add').onclick = () => startPlace();
 $('placeCancel').onclick = endPlace;
-$('placeGps').onclick = () => { placing.moved = false; gps(placing); };
+$('placeGps').onclick = () => { placing.moved = false; placing.name = ''; $('hits').innerHTML = ''; gps(placing); };
 $('placeOk').onclick = async () => {
   const c = map?.getCenter();
-  const pos = c ? { lat: c.lat, lng: c.lng } : placing.pos;
+  const pos = c ? { lat: c.lat, lng: c.lng } : placing.pos, name = placing.name;
   const old = pins.find(p => p.id === placing.id);
   if (!pos) return;
   if (old) {
@@ -275,17 +277,81 @@ $('placeOk').onclick = async () => {
     pins[pins.indexOf(old)] = next;
     endPlace();
     select(old.id, true);
-  } else { endPlace(); openPin(null, pos); }
+  } else { endPlace(); openPin(null, pos, name); }
+};
+
+/* ---------- 장소 검색: OpenStreetMap Nominatim ----------
+   이용 규칙: 입력 중 자동 검색 금지, 1초에 1번 이하 → 검색을 눌렀을 때만 요청하고 결과는 기억 */
+const found = new Map();
+let lastFind = 0, finding = false;
+async function askNominatim(q) {
+  const u = new URL('https://nominatim.openstreetmap.org/search');
+  u.search = new URLSearchParams({ q, format: 'jsonv2', limit: 10, 'accept-language': 'ko,en' });
+  if (map) { // 지금 보는 지역의 결과를 우선 (그 밖도 검색됨)
+    const c = map.getCenter();
+    u.searchParams.set('viewbox', [c.lng - .5, c.lat + .4, c.lng + .5, c.lat - .4].map(n => n.toFixed(1)).join());
+  }
+  if (found.has(u.href)) return found.get(u.href);
+  await new Promise(ok => setTimeout(ok, Math.max(0, lastFind + 1100 - Date.now())));
+  lastFind = Date.now();
+  const res = await fetch(u, { signal: AbortSignal.timeout?.(15000) });
+  if (!res.ok) throw new Error('search ' + res.status);
+  const list = (await res.json()).map(p => ({ lat: +p.lat, lng: +p.lon, name: p.name || p.display_name.split(',')[0], addr: p.display_name }))
+    .filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lng));
+  found.set(u.href, list);
+  return list;
+}
+async function findPlaces(q) {
+  const base = q.endsWith('역') ? q.slice(0, -1).trim() : '';
+  if (!base) return askNominatim(q);
+  // 지도에는 역 이름이 '시부야'처럼 '역' 없이 등록된 곳이 많아 역만 따로 먼저 찾음
+  const word = base.split(/\s+/).at(-1), out = [];
+  for (const p of await askNominatim('[railway=station] ' + base)) {
+    if (!p.name.includes(word)) continue;
+    const name = p.name.endsWith('역') ? p.name : p.name + '역';
+    if (!out.some(x => x.name === name && meters(x, p) < 1000)) out.push({ ...p, name }); // 노선별 중복 제거
+  }
+  for (const p of await askNominatim(q)) if (!out.some(x => x.name === p.name && meters(x, p) < 1000)) out.push(p);
+  return out;
+}
+$('findForm').onsubmit = async e => {
+  e.preventDefault();
+  const q = $('find').value.trim(), want = placing;
+  if (!q || finding) return;
+  finding = true;
+  $('find').blur();
+  $('hits').innerHTML = '<p>찾는 중…</p>';
+  let html;
+  try {
+    const c = map?.getCenter();
+    html = (await findPlaces(q)).map(p => `<button type="button" data-lat="${p.lat}" data-lng="${p.lng}" data-name="${esc(p.name.slice(0, 60))}">${esc(p.name)}<span>${c ? fmtM(meters(c, p)) + ' · ' : ''}${esc(p.addr)}</span></button>`).join('')
+      || '<p>찾는 곳이 없어요. 도시 이름을 붙이거나 영어, 현지어로 검색해 보세요.</p>';
+  } catch (err) { console.error(err); html = '<p>검색하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.</p>'; }
+  finding = false;
+  if (placing === want) { $('hits').innerHTML = html; $('hits').scrollTop = 0; }
+};
+$('hits').onclick = e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const pos = { lat: +b.dataset.lat, lng: +b.dataset.lng };
+  Object.assign(placing, { pos, name: b.dataset.name, moved: true });
+  $('hits').innerHTML = '';
+  map?.jumpTo({ center: [pos.lng, pos.lat], zoom: 16 });
+  $('placeOk').disabled = false;
+  $('placeMsg').textContent = `${b.dataset.name} 위치예요.` + (map ? ' 지도를 움직여 더 맞출 수 있어요.' : '');
 };
 
 /* ---------- 핀 입력 ---------- */
 let edit = null; // {pin, pos, photos, urls}
-function openPin(pin, pos) {
+function openPin(pin, pos, name) {
   edit = { pin, pos, photos: [...(pin?.photos || [])], urls: [], busy: 0 };
   $('pinTitle').textContent = pin ? '핀 수정' : '새 핀';
-  $('pName').value = pin?.name || '';
+  $('pName').value = pin?.name || name || '';
   $('pNote').value = pin?.note || '';
-  $('pAt').value = pin?.at || nowLocal();
+  // 지난 날짜 탭을 보고 있었다면 그날 놓친 핀으로 보고 날짜를 맞춤
+  const now = nowLocal();
+  $('pAt').value = pin?.at || (day !== 'all' && day < now.slice(0, 10) ? day + now.slice(10) : now);
+  $('pLate').hidden = !!pin || !name;
   $('pDel').parentElement.hidden = !pin;
   $('pSave').disabled = false;
   drawPhotos();

@@ -26,6 +26,8 @@
   <svg viewBox="0 0 24 32"><path d="M12 32C12 32 0 19 0 12a12 12 0 0 1 24 0c0 7-12 20-12 20z" fill="#e4002b"/><circle cx="12" cy="12" r="4.5" fill="#fff"/></svg>
 </div>
 <div id="placeBar" hidden>
+  <form id="findForm"><input id="find" type="search" enterkeyhint="search" autocomplete="off" maxlength="100" placeholder="장소 검색 (예: 센소지, 시부야역)" aria-label="장소 검색"><button>검색</button></form>
+  <div id="hits" aria-live="polite"></div>
   <p id="placeMsg" role="status"></p>
   <div class="row"><button id="placeCancel">취소</button><button id="placeGps">내 위치</button><button id="placeOk" class="pri">여기에 찍기</button></div>
 </div>
@@ -47,6 +49,7 @@
   <label>장소 이름<input id="pName" maxlength="60" placeholder="예: 센소지"></label>
   <label>메모<textarea id="pNote" rows="3" maxlength="2000" placeholder="간단한 글을 남겨보세요"></textarea></label>
   <label>날짜와 시간<input id="pAt" type="datetime-local" required></label>
+  <p id="pLate" hidden>나중에 넣는 핀이면 실제로 도착한 시간으로 바꿔 주세요. 시간순으로 선이 이어집니다.</p>
   <div class="lab">사진</div>
   <div id="pPhotos"></div>
   <input id="pFile" type="file" accept="image/*" multiple hidden>

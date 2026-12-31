@@ -26,7 +26,13 @@ button{min-height:44px;border:0;border-radius:12px;background:#f1f1f1;padding:8p
 #cross{position:fixed;left:50%;top:50%;width:42px;height:56px;transform:translate(-50%,-100%);pointer-events:none;filter:drop-shadow(0 3px 3px #0005)}
 #cross svg{display:block;width:100%}
 #placeBar{position:fixed;left:0;right:0;bottom:0;background:#fff;padding:14px 16px calc(14px + var(--sb));border-radius:20px 20px 0 0;box-shadow:0 -4px 20px #0002}
-#placeBar p{margin:0 0 10px}
+#placeBar p{margin:10px 0 0}
+#findForm{display:flex;gap:8px}
+#findForm input{margin:0;flex:1}
+#findForm button{flex:none}
+#hits{max-height:36vh;overflow-y:auto;overscroll-behavior:contain}
+#hits button{display:block;width:100%;background:none;border-radius:0;border-bottom:1px solid var(--line);text-align:left;padding:9px 4px}
+#hits span{display:block;font-size:13px;font-weight:400;color:var(--mut)}
 .row{display:flex;gap:10px;margin-top:14px}
 .row>button{flex:1;padding-inline:8px}
 .row>.pri{flex:1.6}
