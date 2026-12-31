@@ -245,7 +245,7 @@ function gps(want) {
   }, e => {
     if (placing !== want) return;
     $('placeMsg').textContent = (e.code === 1 ? '위치 권한이 꺼져 있어요.' : '현재 위치를 찾지 못했어요.') + (map ? ' 지도를 움직여 핀을 맞춰 주세요.' : ' 잠시 후 내 위치를 다시 눌러 주세요.');
-  }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 });
+  }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
 }
 function startPlace(pin) {
   const want = placing = { id: pin?.id, moved: !!pin, pos: null };
