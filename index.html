@@ -49,12 +49,19 @@
   <label>장소 이름<input id="pName" maxlength="60" placeholder="예: 센소지"></label>
   <label>메모<textarea id="pNote" rows="3" maxlength="2000" placeholder="간단한 글을 남겨보세요"></textarea></label>
   <label>날짜와 시간<input id="pAt" type="datetime-local" required></label>
-  <p id="pLate" hidden>나중에 넣는 핀이면 실제로 도착한 시간으로 바꿔 주세요. 시간순으로 선이 이어집니다.</p>
+  <p id="pLate" hidden>실제로 도착한 시간으로 바꿔 주세요. 시간순으로 선이 이어지고, 나중에도 고칠 수 있어요.</p>
   <div class="lab">사진</div>
   <div id="pPhotos"></div>
   <input id="pFile" type="file" accept="image/*" multiple hidden>
   <div class="row"><button type="button" id="pDel" class="danger">삭제</button><button type="button" id="pMove">위치 변경</button></div>
   <div class="row"><button type="button" data-close>취소</button><button class="pri" id="pSave">저장</button></div>
+</form></dialog>
+
+<dialog id="dateDlg"><form id="dateForm">
+  <h2 id="dateTitle">날짜 추가</h2>
+  <p id="dateHelp"></p>
+  <label>날짜<input id="dVal" type="date" min="1900-01-01" max="2100-12-31" required></label>
+  <div class="row"><button type="button" data-close>취소</button><button class="pri">확인</button></div>
 </form></dialog>
 
 <dialog id="tripDlg">

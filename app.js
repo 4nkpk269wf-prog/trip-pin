@@ -36,6 +36,7 @@ const conf = {
 
 /* ---------- 상태와 계산 ---------- */
 let trips = [], pins = [], trip = null, day = 'all', active = null;
+let openDay = null; // '날짜 추가'로 골랐지만 아직 핀이 없는 날
 const stride = () => (Number(conf.get('stride', 70)) || 70) / 100;
 
 function meters(a, b) {
@@ -52,15 +53,16 @@ const nowLocal = () => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 const dayNo = s => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) / 864e5;
-const dayLabel = s => `${+s.slice(5, 7)}월 ${+s.slice(8, 10)}일 (${'일월화수목금토'[new Date(dayNo(s) * 864e5).getUTCDay()]})`;
+const dayLabel = (s, year) => `${year ? s.slice(0, 4) + '년 ' : ''}${+s.slice(5, 7)}월 ${+s.slice(8, 10)}일 (${'일월화수목금토'[new Date(dayNo(s) * 864e5).getUTCDay()]})`;
 
 function calcDays() {
   const by = new Map();
   pins.filter(p => p.tripId === trip?.id)
     .sort((a, b) => a.at.localeCompare(b.at) || a.created - b.created)
     .forEach(p => { const d = p.at.slice(0, 10); by.has(d) ? by.get(d).push(p) : by.set(d, [p]); });
-  const first = by.keys().next().value;
-  return [...by].map(([date, list]) => {
+  if (openDay && !by.has(openDay)) by.set(openDay, []);
+  const rows = [...by].sort((a, b) => a[0].localeCompare(b[0])), first = rows[0]?.[0];
+  return rows.map(([date, list]) => {
     let dist = 0, walk = 0;
     const legs = list.slice(1).map((p, i) => {
       const m = meters(list[i], p);
@@ -70,7 +72,7 @@ function calcDays() {
       return { m, mode, from: list[i].id };
     });
     const est = Math.round(walk * DETOUR / stride());
-    const real = trip.steps?.[date];
+    const real = trip?.steps?.[date];
     return { date, list, legs, dist, est, real, steps: real ?? est, n: dayNo(date) - dayNo(first) + 1 };
   });
 }
@@ -90,14 +92,15 @@ function render() {
   const real = shown.filter(d => d.real != null).length;
   $('sStepL').textContent = !real ? '걸음 (추정)' : real === shown.length ? '걸음 (실제)' : '걸음 (일부 추정)';
   $('sPin').textContent = sum(d => d.list.length);
-  $('days').innerHTML = days.length ? `<button data-day="all" aria-pressed="${day === 'all'}">전체</button>` +
-    days.map(d => `<button data-day="${d.date}" aria-pressed="${day === d.date}">${d.n}일차 ${+d.date.slice(5, 7)}/${+d.date.slice(8)}</button>`).join('') : '';
+  $('days').innerHTML = (days.length ? `<button data-day="all" aria-pressed="${day === 'all'}">전체</button>` : '') +
+    days.map(d => `<button data-day="${d.date}" aria-pressed="${day === d.date}">${d.n}일차 ${+d.date.slice(5, 7)}/${+d.date.slice(8)}</button>`).join('') +
+    '<button data-add>+ 날짜 추가</button>';
 
   urls.forEach(URL.revokeObjectURL);
   urls = [];
   const src = b => { const u = URL.createObjectURL(b); urls.push(u); return u; };
   $('list').innerHTML = shown.map(d =>
-    `<h3>${dayLabel(d.date)}</h3>` + d.list.map((p, i) => {
+    `<h3><span>${dayLabel(d.date, true)}</span>${d.list.length ? `<button class="redate" data-date="${d.date}">날짜 변경</button>` : ''}</h3>` + (d.list.length ? '' : '<div class="empty"><p>이날 다녀온 곳을 순서대로 넣어 보세요.<br>핀 찍기를 누르고 장소를 검색하면 됩니다.</p></div>') + d.list.map((p, i) => {
       const l = d.legs[i];
       return `<article class="pin${l ? '' : ' last'}${active === p.id ? ' on' : ''}" data-id="${esc(p.id)}">
         <span class="num">${i + 1}</span>
@@ -108,7 +111,7 @@ function render() {
         ${l ? `<div><button class="leg" data-to="${esc(d.list[i + 1].id)}" data-from="${esc(l.from)}" data-mode="${l.mode}" aria-label="이동 수단 바꾸기">${l.mode === 'walk' ? '도보' : '교통수단'} · 직선 ${fmtM(l.m)}${l.mode === 'walk' ? ` · 약 ${Math.round(l.m * DETOUR / stride()).toLocaleString()}걸음` : ''}</button></div>` : ''}
       </article>`;
     }).join('')).join('') ||
-    `<div class="empty"><p>첫 목적지에 도착하면 핀을 찍어 보세요.<br>다음 핀부터 붉은 선으로 이어집니다.</p>${pins.length ? '' : '<button id="demo">도쿄 예시로 둘러보기</button>'}</div>`;
+    `<div class="empty"><p>첫 목적지에 도착하면 핀을 찍어 보세요.<br>다음 핀부터 붉은 선으로 이어집니다.</p><button id="past">지난 여행 기록하기</button> ${pins.length ? '' : '<button id="demo">도쿄 예시로 둘러보기</button>'}</div>`;
   drawMap(shown);
 }
 let toastT;
@@ -256,7 +259,13 @@ function startPlace(pin) {
   $('cross').hidden = !map;
   $('placeOk').disabled = !map;
   if (pin && map) { map.jumpTo({ center: [pin.lng, pin.lat] }); $('placeMsg').textContent = '지도를 움직여 새 위치에 맞춰 주세요.'; }
-  else gps(want);
+  else if (day !== 'all' && day !== nowLocal().slice(0, 10)) {
+    // 오늘이 아닌 날을 기록하는 중이면 현재 위치 대신 그 여행의 마지막 핀 근처에서 시작
+    const days = calcDays(), last = days.find(d => d.date === day)?.list.at(-1) || days.filter(d => d.date < day).at(-1)?.list.at(-1) || days.flatMap(d => d.list).at(-1);
+    want.moved = true;
+    if (last) map?.jumpTo({ center: [last.lng, last.lat], zoom: Math.max(map.getZoom(), 14) });
+    $('placeMsg').textContent = `${dayLabel(day)}에 넣을 곳을 검색하거나 지도를 움직여 맞춰 주세요.`;
+  } else gps(want);
 }
 function endPlace() {
   placing = null;
@@ -296,14 +305,23 @@ async function askNominatim(q) {
   lastFind = Date.now();
   const res = await fetch(u, { signal: AbortSignal.timeout?.(15000) });
   if (!res.ok) throw new Error('search ' + res.status);
-  const list = (await res.json()).map(p => ({ lat: +p.lat, lng: +p.lon, name: p.name || p.display_name.split(',')[0], addr: p.display_name }))
+  const list = (await res.json()).map(p => ({ lat: +p.lat, lng: +p.lon, name: (p.name || p.display_name.split(',')[0]).split(';')[0], addr: p.display_name }))
     .filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lng));
   found.set(u.href, list);
   return list;
 }
+// 한국어 이름은 띄어쓰기가 다르면 못 찾음 (우에노공원/우에노 공원, 도쿄 타워/도쿄타워) → 없으면 바꿔서 다시
+async function findLoose(q) {
+  const tail = /^(\S+?)(타워|공원|시장|거리|신사|신궁|박물관|미술관|수족관|동물원|식물원|전망대|온천|호텔|백화점|공항|해변|대교|스튜디오|랜드|성당|궁전|광장)$/;
+  for (const v of new Set([q, /[가-힣]/.test(q) ? q.replace(/\s+/g, '') : q, q.replace(tail, '$1 $2')])) {
+    const list = await askNominatim(v);
+    if (list.length) return list;
+  }
+  return [];
+}
 async function findPlaces(q) {
   const base = q.endsWith('역') ? q.slice(0, -1).trim() : '';
-  if (!base) return askNominatim(q);
+  if (!base) return findLoose(q);
   // 지도에는 역 이름이 '시부야'처럼 '역' 없이 등록된 곳이 많아 역만 따로 먼저 찾음
   const word = base.split(/\s+/).at(-1), out = [];
   for (const p of await askNominatim('[railway=station] ' + base)) {
@@ -311,7 +329,8 @@ async function findPlaces(q) {
     const name = p.name.endsWith('역') ? p.name : p.name + '역';
     if (!out.some(x => x.name === name && meters(x, p) < 1000)) out.push({ ...p, name }); // 노선별 중복 제거
   }
-  for (const p of await askNominatim(q)) if (!out.some(x => x.name === p.name && meters(x, p) < 1000)) out.push(p);
+  out.sort((x, y) => (y.name === word + '역') - (x.name === word + '역')); // 이름이 똑같은 역 먼저
+  for (const p of out.length ? await askNominatim(q) : await findLoose(q)) if (!out.some(x => x.name === p.name && meters(x, p) < 1000)) out.push(p);
   return out;
 }
 $('findForm').onsubmit = async e => {
@@ -343,15 +362,21 @@ $('hits').onclick = e => {
 
 /* ---------- 핀 입력 ---------- */
 let edit = null; // {pin, pos, photos, urls}
+// 새 핀의 시간: 오늘은 지금, 다른 날은 그날 마지막 핀 1시간 뒤(첫 핀은 10시)
+function nextAt() {
+  const now = nowLocal();
+  if (day === 'all' || day === now.slice(0, 10)) return now;
+  const last = calcDays().find(d => d.date === day)?.list.at(-1)?.at.slice(11, 16);
+  if (!last) return day + 'T10:00';
+  return day + 'T' + (last < '23:00' ? pad(+last.slice(0, 2) + 1) + last.slice(2) : '23:59');
+}
 function openPin(pin, pos, name) {
   edit = { pin, pos, photos: [...(pin?.photos || [])], urls: [], busy: 0 };
   $('pinTitle').textContent = pin ? '핀 수정' : '새 핀';
   $('pName').value = pin?.name || name || '';
   $('pNote').value = pin?.note || '';
-  // 지난 날짜 탭을 보고 있었다면 그날 놓친 핀으로 보고 날짜를 맞춤
-  const now = nowLocal();
-  $('pAt').value = pin?.at || (day !== 'all' && day < now.slice(0, 10) ? day + now.slice(10) : now);
-  $('pLate').hidden = !!pin || !name;
+  $('pAt').value = pin?.at || nextAt();
+  $('pLate').hidden = !!pin || (!name && $('pAt').value.slice(0, 10) === nowLocal().slice(0, 10));
   $('pDel').parentElement.hidden = !pin;
   $('pSave').disabled = false;
   drawPhotos();
@@ -435,15 +460,52 @@ $('pinDlg').addEventListener('close', () => { edit?.urls.forEach(URL.revokeObjec
 
 /* ---------- 목록 조작 ---------- */
 $('grip').onclick = () => setFull(!$('sheet').classList.contains('full'));
+// 날짜 고르기: from이 없으면 새 날짜 추가, 있으면 그날 기록 전체를 다른 날짜로 옮김
+let dateFrom = null;
+function openDate(from = null) {
+  dateFrom = from;
+  $('dateTitle').textContent = from ? '날짜 변경' : '날짜 추가';
+  $('dateHelp').textContent = from ? `${dayLabel(from, true)}의 핀을 모두 고른 날짜로 옮깁니다. 시간은 그대로예요.` : '다녀온 날짜를 골라 주세요. 오래전 여행도 괜찮아요.';
+  $('dVal').value = from || (day !== 'all' ? day : nowLocal().slice(0, 10));
+  $('dateDlg').showModal();
+}
+$('dateForm').onsubmit = async e => {
+  e.preventDefault();
+  const to = $('dVal').value, from = dateFrom;
+  if (!/^\d{4}-\d\d-\d\d$/.test(to)) return toast('날짜를 다시 골라 주세요.');
+  if (from && to !== from) {
+    const moved = pins.filter(p => p.tripId === trip.id && p.at.slice(0, 10) === from).map(p => ({ ...p, at: to + p.at.slice(10) }));
+    const steps = { ...trip.steps };
+    if (steps[from] != null) { steps[to] ??= steps[from]; delete steps[from]; }
+    const next = { ...trip, steps };
+    if (!await save((t, s) => { t.put(next); moved.forEach(p => s.put(p)); })) return;
+    trips[trips.indexOf(trip)] = next;
+    trip = next;
+    moved.forEach(p => { pins[pins.findIndex(x => x.id === p.id)] = p; });
+    toast(`핀 ${moved.length}개를 ${dayLabel(to)}로 옮겼어요.`);
+  }
+  if (!from) openDay = to;
+  else if (openDay === from) openDay = null;
+  $('dateDlg').close();
+  day = to;
+  active = null;
+  render();
+  $('list').scrollTop = 0;
+  document.querySelector('#days [aria-pressed=true]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+  fit();
+};
 $('days').onclick = e => {
+  if (e.target.closest('[data-add]')) return openDate();
   const b = e.target.closest('[data-day]');
   if (b) { day = b.dataset.day; active = null; render(); $('list').scrollTop = 0; fit(); }
 };
 $('list').onclick = async e => {
   if (e.target.id === 'demo') return demo();
+  if (e.target.id === 'past') return openDate();
   const b = e.target.closest('button'), id = e.target.closest('.pin')?.dataset.id;
   if (!b) return;
-  if (b.className === 'go') select(id, true);
+  if (b.className === 'redate') openDate(b.dataset.date);
+  else if (b.className === 'go') select(id, true);
   else if (b.className === 'ed') openPin(pins.find(p => p.id === id));
   else if (b.className === 'zoom') { $('viewImg').src = b.firstElementChild.src; $('viewDlg').showModal(); }
   else if (b.className === 'leg') {
@@ -478,7 +540,7 @@ $('stepForm').onsubmit = async e => {
 };
 
 /* ---------- 여행 ---------- */
-function useTrip(t) { trip = t; day = 'all'; active = null; conf.set('trip', t?.id || ''); render(); fit(); }
+function useTrip(t) { openDay = null; trip = t; day = 'all'; active = null; conf.set('trip', t?.id || ''); render(); fit(); }
 function drawTrips() {
   $('trips').innerHTML = trips.map(t => `<div class="trip" data-id="${esc(t.id)}"><button class="pick" aria-pressed="${t === trip}">${esc(t.name)}<small>핀 ${pins.filter(p => p.tripId === t.id).length}개</small></button><button class="danger">삭제</button></div>`).join('');
 }
