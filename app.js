@@ -214,9 +214,10 @@ function fit() {
   markers.forEach(m => b.extend(m.getLngLat()));
   map.fitBounds(b, { duration: 0, maxZoom: 15, padding: wide() ? { top: 110, bottom: 40, left: 450, right: 50 } : { top: 142, bottom: innerHeight * .44 + 16, left: 40, right: 40 } });
 }
-// 목록에 가리지 않는 영역의 가운데로 이동
+// 고른 핀을 목록에 가리지 않는 영역의 가운데로 옮기며 확대 (이미 더 확대해 보고 있으면 그대로)
+const PIN_ZOOM = 16;
 function focus(p) {
-  map.easeTo({ center: [p.lng, p.lat], offset: wide() ? [200, 0] : [0, -innerHeight * .18], duration: 300 });
+  map.flyTo({ center: [p.lng, p.lat], zoom: Math.max(map.getZoom(), PIN_ZOOM), offset: wide() ? [200, 0] : [0, -innerHeight * .18], duration: 900 });
 }
 function select(id, scroll) {
   const p = pins.find(x => x.id === id);
